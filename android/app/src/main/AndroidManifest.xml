@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Required to post notifications on Android 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Required to query per-app usage stats for battery anomaly detection -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- Required to read files written by other apps (Chrome, email, etc.) for auto-scan.
+         On Android 11+ this must be granted via Settings > Apps > Special app access > All files access. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application
         android:label="smartshield"

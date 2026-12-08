@@ -271,7 +271,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Ready to assist you 👋',
+              'Curtis is ready to assist you 👋',
               style: TextStyle(
                 color: context.primaryText,
                 fontSize: 13,
@@ -924,17 +924,93 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   late bool _autoScan;
   late bool _isDark;
   bool _btGranted = false;
+  bool _manageStorageGranted = false;
+  // True while the user is in the Settings page granting All files access.
+  bool _awaitingManageStorage = false;
 
   @override
   void initState() {
     super.initState();
     _autoScan = AutoScanService.instance.enabled;
     _isDark = SmartShieldApp.themeNotifier.value == ThemeMode.dark;
-    if (Platform.isAndroid) unawaited(_checkBtPermission());
+    if (Platform.isAndroid) {
+      unawaited(_checkBtPermission());
+      unawaited(_checkManageStoragePermission());
+    }
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint('[PermFlow] Lifecycle: $state  _awaitingManageStorage=$_awaitingManageStorage');
+    if (state == AppLifecycleState.resumed && _awaitingManageStorage) {
+      _awaitingManageStorage = false;
+      unawaited(_onReturnFromManageStorageSettings());
+    }
+  }
+
+  Future<void> _checkManageStoragePermission() async {
+    final granted = await Permission.manageExternalStorage.isGranted;
+    debugPrint('[PermFlow] _checkManageStoragePermission: isGranted=$granted');
+    if (mounted) setState(() => _manageStorageGranted = granted);
+  }
+
+  Future<void> _onReturnFromManageStorageSettings() async {
+    debugPrint('[PermFlow] Returned from Settings — re-checking manageExternalStorage...');
+    await _checkManageStoragePermission();
+    debugPrint('[PermFlow] After re-check: _manageStorageGranted=$_manageStorageGranted');
+    if (_manageStorageGranted && mounted) {
+      debugPrint('[PermFlow] Permission confirmed granted — enabling auto-scan.');
+      await AutoScanService.instance.setEnabled(true);
+      setState(() => _autoScan = true);
+    } else {
+      debugPrint('[PermFlow] Permission still NOT granted after returning from Settings — auto-scan NOT enabled.');
+    }
+  }
+
+  Future<void> _showManageStorageRationale() async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('All files access required'),
+        content: const Text(
+          'Auto-scan checks every new file you download against VirusTotal, '
+          'including PDFs and documents saved by Chrome or email apps.\n\n'
+          'Android prevents apps from reading files written by other apps '
+          'by default. SmartShield needs "All files access" — a special '
+          'Android permission — to do this.\n\n'
+          'Tap "Open settings", find SmartShield in the list, and toggle '
+          '"Allow management of all files" on.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Not now'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _awaitingManageStorage = true;
+              debugPrint('[PermFlow] Opening All-files-access settings. _awaitingManageStorage=true');
+              unawaited(Permission.manageExternalStorage.request());
+            },
+            child: const Text('Open settings'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _checkBtPermission() async {
@@ -1000,6 +1076,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   value: _autoScan,
                   onChanged: (value) async {
+                    if (value && Platform.isAndroid && !_manageStorageGranted) {
+                      await _showManageStorageRationale();
+                      // Auto-scan is enabled only after the user grants the
+                      // permission and returns from Settings — see
+                      // _onReturnFromManageStorageSettings().
+                      return;
+                    }
                     await AutoScanService.instance.setEnabled(value);
                     setState(() => _autoScan = value);
                   },

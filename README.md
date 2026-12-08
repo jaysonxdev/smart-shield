@@ -119,6 +119,11 @@ Security
 
 A manual security review was conducted on file-handling logic, covering symlink traversal, path injection, and credential storage. No path traversal or symlink-following vulnerabilities were found. Defense-in-depth path containment checks were added before file deletion regardless. API keys are loaded from a gitignored .env file via flutter_dotenv, never hardcoded in source.
 
+A note on API keys in the app build
+
+`pubspec.yaml` lists `.env` as a Flutter asset, so a fresh clone will not build until you create it with `cp .env.example .env`. Because it is an asset, the keys are packaged inside the APK and can be extracted by anyone who has the APK. That is acceptable for a personal or demo build with free-tier keys. A production version should move the VirusTotal and Groq calls behind a small backend so the keys never ship to the device.
+
+
 
 Author
 

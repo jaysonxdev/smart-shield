@@ -54,7 +54,6 @@ class JunkFile {
 class MockData {
   static List<String> foldersToScan = [
     '/storage/emulated/0/Download',
-    '/storage/emulated/0/Downloads',
     '/storage/emulated/0/WhatsApp/Media/WhatsApp Documents',
     '/storage/emulated/0/WhatsApp/Media/WhatsApp Video',
     '/storage/emulated/0/WhatsApp/Media/WhatsApp Images',
@@ -66,7 +65,6 @@ class MockData {
 
   static const List<String> junkFoldersToScan = [
     '/storage/emulated/0/Download',
-    '/storage/emulated/0/Downloads',
     '/storage/emulated/0/WhatsApp/Media',
     '/storage/emulated/0/Telegram',
     '/storage/emulated/0/DCIM',

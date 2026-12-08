@@ -10,18 +10,37 @@ class ThreatsScreen extends StatefulWidget {
   State<ThreatsScreen> createState() => _ThreatsScreenState();
 }
 
-class _ThreatsScreenState extends State<ThreatsScreen> {
+class _ThreatsScreenState extends State<ThreatsScreen>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('com.smartshield/permissions');
 
   List<Map<String, dynamic>> _hiddenApps = [];
   List<Map<String, dynamic>> _adminApps = [];
   List<Map<String, dynamic>> _accessibilityApps = [];
+  List<Map<String, dynamic>> _batteryApps = [];
+  List<Map<String, dynamic>> _networkApps = [];
+  bool _usagePermGranted = false;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadThreats();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Re-check after the user returns from the Usage Access settings page.
+    if (state == AppLifecycleState.resumed && !_usagePermGranted) {
+      _loadThreats();
+    }
   }
 
   Future<void> _loadThreats() async {
@@ -29,6 +48,21 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
       final hidden = await _channel.invokeMethod('getHiddenApps');
       final admin = await _channel.invokeMethod('getDeviceAdminApps');
       final accessibility = await _channel.invokeMethod('getAccessibilityApps');
+      final battery = await _channel.invokeMethod('getBatteryAnomalies');
+
+      final network = await _channel.invokeMethod('getNetworkAnomalies');
+
+      final batteryMap = Map<String, dynamic>.from(battery as Map);
+      final networkMap = Map<String, dynamic>.from(network as Map);
+      // Both features share the same PACKAGE_USAGE_STATS permission grant.
+      final permGranted = batteryMap['permissionGranted'] as bool;
+
+      List<Map<String, dynamic>> parseApps(Map<String, dynamic> m) =>
+          (m['permissionGranted'] as bool)
+              ? List<Map<String, dynamic>>.from(
+                  (m['apps'] as List).map((e) => Map<String, dynamic>.from(e as Map)),
+                )
+              : [];
 
       setState(() {
         _hiddenApps = List<Map<String, dynamic>>.from(
@@ -38,10 +72,12 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
           (admin as List).map((e) => Map<String, dynamic>.from(e as Map)),
         );
         _accessibilityApps = List<Map<String, dynamic>>.from(
-          (accessibility as List).map(
-            (e) => Map<String, dynamic>.from(e as Map),
-          ),
+          (accessibility as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
+        _usagePermGranted = permGranted;
+        _batteryApps = parseApps(batteryMap);
+        _networkApps = parseApps(networkMap);
         _loading = false;
       });
     } catch (e) {
@@ -49,7 +85,23 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
     }
   }
 
-  Widget _sectionHeader(String title, IconData icon, Color color, int count) {
+  Future<void> _openUsageSettings() async {
+    try {
+      await _channel.invokeMethod('openUsageAccessSettings');
+    } catch (_) {}
+  }
+
+  Widget _sectionHeader(
+    String title,
+    IconData icon,
+    Color color,
+    int count, {
+    String? badge,
+  }) {
+    final badgeText = badge ?? (count > 0 ? '$count found' : 'Clean');
+    final badgeColor =
+        badge != null ? Colors.grey : (count > 0 ? color : const Color(0xFF00E6B8));
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 20, 0, 10),
       child: Row(
@@ -57,7 +109,7 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: color.withValues(alpha:0.12),
+              color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(icon, color: color, size: 18),
@@ -75,17 +127,15 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: count > 0
-                  ? color.withValues(alpha:0.15)
-                  : const Color(0xFF00E6B8).withValues(alpha:0.15),
+              color: badgeColor.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
-              count > 0 ? '$count found' : 'Clean',
+              badgeText,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: count > 0 ? color : const Color(0xFF00E6B8),
+                color: badgeColor,
               ),
             ),
           ),
@@ -104,7 +154,7 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha:0.12),
+          backgroundColor: color.withValues(alpha: 0.12),
           child: Icon(Icons.warning_amber_rounded, color: color, size: 20),
         ),
         title: Text(
@@ -122,7 +172,7 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
             const SizedBox(height: 4),
             Text(
               detail,
-              style: TextStyle(fontSize: 12, color: color.withValues(alpha:0.9)),
+              style: TextStyle(fontSize: 12, color: color.withValues(alpha: 0.9)),
             ),
           ],
         ),
@@ -151,10 +201,63 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
     );
   }
 
+  Widget _grantUsageCard() {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: Colors.orange.withValues(alpha: 0.12),
+          child: const Icon(Icons.battery_alert, color: Colors.orange, size: 20),
+        ),
+        title: const Text(
+          'Usage access needed',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        ),
+        subtitle: const Text(
+          'Grant permission so SmartShield can detect apps draining your battery in the background.',
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        trailing: TextButton(
+          onPressed: _openUsageSettings,
+          child: const Text('Enable'),
+        ),
+        isThreeLine: true,
+      ),
+    );
+  }
+
+  Widget _grantNetworkCard() {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: Colors.deepOrange.withValues(alpha: 0.12),
+          child: const Icon(Icons.cell_wifi, color: Colors.deepOrange, size: 20),
+        ),
+        title: const Text(
+          'Usage access needed',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        ),
+        subtitle: const Text(
+          'Grant the same usage access permission to detect apps sending unusual amounts of data.',
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        trailing: TextButton(
+          onPressed: _openUsageSettings,
+          child: const Text('Enable'),
+        ),
+        isThreeLine: true,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final totalThreats =
-        _hiddenApps.length + _adminApps.length + _accessibilityApps.length;
+    final totalThreats = _hiddenApps.length +
+        _adminApps.length +
+        _accessibilityApps.length +
+        _batteryApps.length +
+        _networkApps.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -177,13 +280,13 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: totalThreats > 0
-                          ? Colors.redAccent.withValues(alpha:0.1)
-                          : const Color(0xFF00E6B8).withValues(alpha:0.1),
+                          ? Colors.redAccent.withValues(alpha: 0.1)
+                          : const Color(0xFF00E6B8).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: totalThreats > 0
-                            ? Colors.redAccent.withValues(alpha:0.3)
-                            : const Color(0xFF00E6B8).withValues(alpha:0.3),
+                            ? Colors.redAccent.withValues(alpha: 0.3)
+                            : const Color(0xFF00E6B8).withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
@@ -289,6 +392,61 @@ class _ThreatsScreenState extends State<ThreatsScreen> {
                         Colors.amber,
                       ),
                     ),
+
+                  // Battery anomalies section
+                  _sectionHeader(
+                    'Battery Anomalies',
+                    Icons.battery_alert,
+                    Colors.orange,
+                    _batteryApps.length,
+                    badge: _usagePermGranted ? null : 'Not set up',
+                  ),
+                  if (!_usagePermGranted)
+                    _grantUsageCard()
+                  else if (_batteryApps.isEmpty)
+                    _cleanCard('No unusual battery drain detected')
+                  else
+                    ..._batteryApps.map((app) {
+                      final reasons =
+                          List<String>.from(app['reasons'] as List).join(' · ');
+                      final severity = app['severity'] as String? ?? 'medium';
+                      final color =
+                          severity == 'high' ? Colors.redAccent : Colors.orange;
+                      return _threatCard(
+                        app['appName'] as String? ?? 'Unknown',
+                        app['packageName'] as String? ?? '',
+                        'Unusual drain: $reasons',
+                        color,
+                      );
+                    }),
+
+                  // Network data anomalies section
+                  _sectionHeader(
+                    'Data Usage Anomalies',
+                    Icons.cell_wifi,
+                    Colors.deepOrange,
+                    _networkApps.length,
+                    badge: _usagePermGranted ? null : 'Not set up',
+                  ),
+                  if (!_usagePermGranted)
+                    _grantNetworkCard()
+                  else if (_networkApps.isEmpty)
+                    _cleanCard('No unusual data usage detected')
+                  else
+                    ..._networkApps.map((app) {
+                      final reasons =
+                          List<String>.from(app['reasons'] as List).join(' · ');
+                      final severity = app['severity'] as String? ?? 'medium';
+                      final color = severity == 'high'
+                          ? Colors.redAccent
+                          : Colors.deepOrange;
+                      return _threatCard(
+                        app['appName'] as String? ?? 'Unknown',
+                        app['packageName'] as String? ?? '',
+                        'High data usage: $reasons',
+                        color,
+                      );
+                    }),
 
                   const SizedBox(height: 30),
                 ],
