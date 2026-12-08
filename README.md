@@ -125,6 +125,11 @@ A note on API keys in the app build
 
 
 
+License
+
+MIT. See [LICENSE](LICENSE).
+
+
 Author
 
 Jayson Savio Patrick G
